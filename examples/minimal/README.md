@@ -15,7 +15,7 @@
 
 # Minimal example
 
-The Defender EASM workspace alone, in its own resource group in West Europe (Defender EASM is not
+The Defender EASM workspace alone, in its own resource group in North Europe (Defender EASM is not
 offered in UK South). No labels and no discovery groups, so nothing is written to the data plane and
 no discovery adds billable assets.
 
@@ -93,7 +93,7 @@ No resources.
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_deployed_branch"></a> [deployed\_branch](#input\_deployed\_branch) | Git branch the deployment came from, for the DeployedBranch tag. | `string` | `""` | no |
 | <a name="input_deployed_repo"></a> [deployed\_repo](#input\_deployed\_repo) | Repository URL the deployment came from, for the DeployedRepo tag. | `string` | `""` | no |
-| <a name="input_loc"></a> [loc](#input\_loc) | Outfix: short Azure region code used in resource names. Defender EASM is not offered in UK South, so the default is West Europe. | `string` | `"euw"` | no |
+| <a name="input_loc"></a> [loc](#input\_loc) | Outfix: short Azure region code used in resource names. Defender EASM is not offered in UK South, so the default is North Europe. | `string` | `"eun"` | no |
 | <a name="input_managed_identity_client_id"></a> [managed\_identity\_client\_id](#input\_managed\_identity\_client\_id) | Client id of the user-assigned managed identity Terraform and the discovery group script sign in as. Null for a system-assigned identity. | `string` | `null` | no |
 | <a name="input_regions"></a> [regions](#input\_regions) | Map of short region codes to Azure region slugs, limited to regions Defender EASM runs in. | `map(string)` | <pre>{<br/>  "eun": "northeurope",<br/>  "eus": "eastus",<br/>  "euw": "westeurope",<br/>  "frc": "francecentral",<br/>  "sdc": "swedencentral"<br/>}</pre> | no |
 | <a name="input_short"></a> [short](#input\_short) | Infix: short product code used in resource names. | `string` | `"ldo"` | no |

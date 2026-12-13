@@ -27,9 +27,9 @@ variable "excludes" {
 }
 
 variable "loc" {
-  description = "Outfix: short Azure region code used in resource names. Defender EASM is not offered in UK South, so the default is West Europe."
+  description = "Outfix: short Azure region code used in resource names. Defender EASM is not offered in UK South, so the default is North Europe."
   type        = string
-  default     = "euw"
+  default     = "eun"
 }
 
 variable "managed_identity_client_id" {

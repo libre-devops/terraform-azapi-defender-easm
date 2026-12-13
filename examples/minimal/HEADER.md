@@ -15,7 +15,7 @@
 
 # Minimal example
 
-The Defender EASM workspace alone, in its own resource group in West Europe (Defender EASM is not
+The Defender EASM workspace alone, in its own resource group in North Europe (Defender EASM is not
 offered in UK South). No labels and no discovery groups, so nothing is written to the data plane and
 no discovery adds billable assets.
 
