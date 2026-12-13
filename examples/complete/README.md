@@ -19,9 +19,15 @@ The workspace, two labels, and a discovery group built from the `seeds` variable
 the discovery group script all sign in as the managed identity, set with `managed_identity_client_id`
 for a user-assigned one.
 
-The default seeds are documentation values (`example.com` from RFC 2606, `192.0.2.0/24` from
-RFC 5737). Replace them with your own estate. No discovery run starts unless `run_discovery = true`,
-because discovery fills the inventory Defender EASM bills for once the trial ends.
+Seeds are assets you already know are yours (domains, hosts, IP blocks and so on), which discovery
+starts from and works outwards from. The module README's "Seeds and discovery groups" section
+explains each kind. The default seeds here are documentation values (`example.com` from RFC 2606,
+`192.0.2.0/24` from RFC 5737): replace them with your own estate.
+
+Terraform starts a discovery run only when `run_discovery = true`, because discovery fills the
+inventory Defender EASM bills for once the trial ends. The group also has a weekly rerun schedule,
+and Microsoft does not say whether a group that has never been run starts on it by itself, so check
+the run history in the portal after applying.
 
 Applying it creates a real workspace. `just e2e complete` applies then always destroys, and needs
 `EASM_ACCEPT_BILLING=yes`.
@@ -118,12 +124,12 @@ No resources.
 | <a name="input_deployed_branch"></a> [deployed\_branch](#input\_deployed\_branch) | Git branch the deployment came from, for the DeployedBranch tag. | `string` | `""` | no |
 | <a name="input_deployed_repo"></a> [deployed\_repo](#input\_deployed\_repo) | Repository URL the deployment came from, for the DeployedRepo tag. | `string` | `""` | no |
 | <a name="input_discovery_group_name"></a> [discovery\_group\_name](#input\_discovery\_group\_name) | Name of the discovery group built from seeds. | `string` | `"example-estate"` | no |
-| <a name="input_excludes"></a> [excludes](#input\_excludes) | Assets discovery must leave out, as { kind, name } pairs. | <pre>list(object({<br/>    kind = string<br/>    name = string<br/>  }))</pre> | `[]` | no |
+| <a name="input_excludes"></a> [excludes](#input\_excludes) | Assets discovery must leave out, as { kind, name } pairs: for example a host on your domain that a third party runs. Excluded assets are neither used as seeds nor added to the inventory. | <pre>list(object({<br/>    kind = string<br/>    name = string<br/>  }))</pre> | `[]` | no |
 | <a name="input_loc"></a> [loc](#input\_loc) | Outfix: short Azure region code used in resource names. Defender EASM is not offered in UK South, so the default is North Europe. | `string` | `"eun"` | no |
 | <a name="input_managed_identity_client_id"></a> [managed\_identity\_client\_id](#input\_managed\_identity\_client\_id) | Client id of the user-assigned managed identity Terraform and the discovery group script sign in as. Null for a system-assigned identity. | `string` | `null` | no |
 | <a name="input_regions"></a> [regions](#input\_regions) | Map of short region codes to Azure region slugs, limited to regions Defender EASM runs in. | `map(string)` | <pre>{<br/>  "eun": "northeurope",<br/>  "eus": "eastus",<br/>  "euw": "westeurope",<br/>  "frc": "francecentral",<br/>  "sdc": "swedencentral"<br/>}</pre> | no |
 | <a name="input_run_discovery"></a> [run\_discovery](#input\_run\_discovery) | Start a discovery run as soon as the group is created or changed. Off by default: discovery fills the inventory EASM bills for after the free trial. | `bool` | `false` | no |
-| <a name="input_seeds"></a> [seeds](#input\_seeds) | The seed list the discovery group starts from, as { kind, name } pairs. kind is as, attribute, contact, domain, host or ipBlock. The defaults are documentation values (RFC 2606 and RFC 5737): replace them with your own estate. | <pre>list(object({<br/>    kind = string<br/>    name = string<br/>  }))</pre> | <pre>[<br/>  {<br/>    "kind": "domain",<br/>    "name": "example.com"<br/>  },<br/>  {<br/>    "kind": "host",<br/>    "name": "www.example.com"<br/>  },<br/>  {<br/>    "kind": "ipBlock",<br/>    "name": "192.0.2.0/24"<br/>  }<br/>]</pre> | no |
+| <a name="input_seeds"></a> [seeds](#input\_seeds) | Assets you already know are yours, which discovery starts from, as { kind, name } pairs: domain, host, ipBlock, as, contact or attribute (see the module README's "Seeds and discovery groups" section). The defaults are documentation values (RFC 2606 and RFC 5737): replace them with your own estate. | <pre>list(object({<br/>    kind = string<br/>    name = string<br/>  }))</pre> | <pre>[<br/>  {<br/>    "kind": "domain",<br/>    "name": "example.com"<br/>  },<br/>  {<br/>    "kind": "host",<br/>    "name": "www.example.com"<br/>  },<br/>  {<br/>    "kind": "ipBlock",<br/>    "name": "192.0.2.0/24"<br/>  }<br/>]</pre> | no |
 | <a name="input_short"></a> [short](#input\_short) | Infix: short product code used in resource names. | `string` | `"ldo"` | no |
 
 ## Outputs

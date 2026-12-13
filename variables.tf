@@ -56,14 +56,23 @@ Discovery groups to create on the workspace's data plane, keyed by group name. D
 not ARM resources, so each one is applied by scripts/easm.py through a terraform_data (see the README).
 The script reads the group first and writes only when it is missing or different.
 
-- seeds: what discovery starts from, as { kind, name } pairs. kind is one of as, attribute, contact,
-  domain, host or ipBlock. Required unless template_id is set.
-- excludes: assets discovery must leave out, in the same { kind, name } form.
-- names: the names list the data plane holds alongside the seeds.
+- seeds: assets you already know are yours, which discovery starts from and works outwards from
+  through WHOIS, DNS, certificate and AS connections. Each is a { kind, name } pair: domain
+  (example.com), host (www.example.com), ipBlock (192.0.2.0/24, a public range), as (64496),
+  contact (an email address used in domain registrations) or attribute (accepted by the API but not
+  documented by Microsoft). Required unless template_id is set. The README's "Seeds and discovery
+  groups" section explains each kind.
+- excludes: assets discovery must leave out, in the same { kind, name } form. They are neither used
+  as seeds nor added to the inventory, in future runs of the group.
+- names: organisation names for discovery to use alongside the seeds.
 - description: free text shown in the portal.
 - frequency_milliseconds: how often the service reruns the group. The default is one week
-  (604800000), the value Microsoft's own examples use.
-- tier and template_id: passed through when set, otherwise left to the service.
+  (604800000), the portal's default and Microsoft's recommended cadence. Microsoft does not say
+  whether a group that has never been run starts on this schedule by itself.
+- tier: affects the discovery algorithm. Microsoft publishes no list of values; left to the service
+  unless set.
+- template_id: build the group from one of Microsoft's pre-built attack surfaces (a discovery
+  template).
 - run: start a discovery run straight after the group is created or changed. Off by default: the
   inventory discovery builds is what Defender EASM bills for once the free trial ends.
 DESC

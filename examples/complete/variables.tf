@@ -18,7 +18,7 @@ variable "discovery_group_name" {
 }
 
 variable "excludes" {
-  description = "Assets discovery must leave out, as { kind, name } pairs."
+  description = "Assets discovery must leave out, as { kind, name } pairs: for example a host on your domain that a third party runs. Excluded assets are neither used as seeds nor added to the inventory."
   type = list(object({
     kind = string
     name = string
@@ -57,7 +57,7 @@ variable "run_discovery" {
 }
 
 variable "seeds" {
-  description = "The seed list the discovery group starts from, as { kind, name } pairs. kind is as, attribute, contact, domain, host or ipBlock. The defaults are documentation values (RFC 2606 and RFC 5737): replace them with your own estate."
+  description = "Assets you already know are yours, which discovery starts from, as { kind, name } pairs: domain, host, ipBlock, as, contact or attribute (see the module README's \"Seeds and discovery groups\" section). The defaults are documentation values (RFC 2606 and RFC 5737): replace them with your own estate."
   type = list(object({
     kind = string
     name = string

@@ -60,7 +60,11 @@ Defender EASM starts with a 30 day free trial, then charges per billable asset (
 and IP addresses the data plane's billable asset report counts). Discovery is what fills the
 inventory, so:
 
-- No discovery run starts unless a group sets `run = true`.
+- The module starts a discovery run only when a group sets `run = true`. Each group also carries
+  `frequency_milliseconds`, the service's own schedule for rerunning it (weekly by default).
+  Microsoft does not say whether a group that has never been run starts on that schedule by
+  itself, so treat creating a discovery group as possibly starting discovery, and check the group's
+  run history in the portal after the first apply.
 - Nothing in this repository creates a workspace by itself. CI runs offline gates only (there is no
   live self-test job and no deploy workflow), and `just apply` and `just e2e` refuse to run unless
   `EASM_ACCEPT_BILLING=yes` is set. Destroy what you apply.
@@ -99,8 +103,105 @@ module "defender_easm" {
 }
 ```
 
-`seeds` is a list of `{ kind, name }`, where kind is `as`, `attribute`, `contact`, `domain`, `host`
-or `ipBlock`, as the data plane spells them. See [`examples/complete`](./examples/complete).
+See [`examples/complete`](./examples/complete) for a full call.
+
+## Seeds and discovery groups
+
+A **seed** is an asset you already know belongs to your organisation, such as a domain, a host or an
+IP block. Defender EASM starts discovery from it. Discovery works outwards from each seed, following
+public connections, and then repeats from whatever it finds:
+
+- **WHOIS**: other domains with the same registrant email address or organisation, or the same name
+  servers.
+- **DNS**: hosts seen on your domains, other domains that resolve into the same IP blocks, and your
+  mail servers.
+- **TLS certificates**: other hosts presenting the same certificate.
+- **Autonomous systems**: other IP blocks in the same AS as your hosts.
+
+At each step it decides whether a connection is strong enough to add the asset to your inventory
+as **Approved**. Weaker matches are left as **Candidate** or **Requires Investigation** for someone
+to review. Microsoft describes it as running "until it reaches the edge of your organization's
+management responsibility". Two things follow:
+
+- More seeds means a wider pool of assets, and so a bigger inventory to review and, after the
+  trial, to pay for.
+- Seeds that lead into shared infrastructure (a hosting provider's IP range, a shared name server,
+  a SaaS provider's domain) pull in assets that belong to other people. Seed only what is yours, and
+  use excludes for what is not.
+
+A **discovery group** is a named set of seeds with its own schedule; each key in `discovery_groups`
+is one. Microsoft suggests one group per team, business unit, brand or subsidiary.
+
+### Seed kinds
+
+Each seed is a `{ kind, name }` pair. `kind` is spelled the way the data plane spells it, and the
+module refuses any other value at plan.
+
+| `kind` | What it is | Portal name | Example `name` |
+|---|---|---|---|
+| `domain` | A registered domain | Domains | `example.com` |
+| `host` | A fully qualified host name | Hosts | `www.example.com` |
+| `ipBlock` | A public IP range, given from its network address | IP blocks | `192.0.2.0/24` |
+| `as` | An autonomous system number, digits only | ASNs | `64496` |
+| `contact` | An email address used in domain registrations (WHOIS) | Email contacts | `hostmaster@example.com` |
+| `attribute` | Not documented by Microsoft (see below) | | |
+
+The examples are documentation values (RFC 2606, RFC 5737 and RFC 5398), not real assets. Notes:
+
+- **IP blocks**: Microsoft asks for the block's network address (the start of the range), and
+  private ranges cannot be seeds. Microsoft does not show the notation itself. This module has not
+  yet run against a live workspace, so the data plane's `:validate` call is the final word: the
+  script runs it before writing, and a seed it rejects fails the apply with nothing written.
+- **`as` and `contact`**: the formats come from Microsoft's own API examples (`12345` and an email
+  address).
+- **`attribute`**: the API accepts it, but neither the API reference nor Microsoft Learn says what
+  it holds. The portal also accepts WHOIS organisations and certificate common names as seeds, and
+  the API has no other kind for those, so `attribute` probably covers them. That is unconfirmed.
+  Unlike the other kinds, `attribute` names are compared case-sensitively.
+
+### The other settings of a group
+
+- **`excludes`**: assets discovery must leave out, in the same `{ kind, name }` form. An excluded
+  asset is not used as a seed and is not added to the inventory. Microsoft's example is a subsidiary
+  connected to your central infrastructure that does not belong to you. Excludes apply to the
+  group's future runs only, and do not remove assets an earlier run found.
+- **`names`**: organisation names for discovery to use alongside the seeds. The API describes this
+  field only as "the list of names used for the disco group runs". The portal accepts organisation
+  names as seeds, and Microsoft's pre-built attack surfaces fill this field with the organisation's
+  names, which is the best guide to what belongs here.
+- **`template_id`**: builds the group from one of Microsoft's pre-built attack surfaces, the
+  organisations Microsoft has already mapped. In the portal you find these by searching for your
+  organisation on the Getting Started page. The API lists them per workspace as discovery
+  templates (`GET .../discoTemplates`), each with an id, names and seeds. Microsoft recommends
+  starting from your organisation's pre-built attack surface, if it has one, before running custom
+  discovery. A group with a `template_id` needs no seeds of its own; if you give both, both are sent
+  and the service decides.
+- **`frequency_milliseconds`**: how often the service reruns the group. The default, 604800000
+  (seven days), matches the portal's default and Microsoft's recommended weekly cadence. See Cost
+  for the open question about groups that have never been run.
+- **`tier`**: the API says only that it "will affect the algorithm used for the disco runs".
+  Microsoft's one example uses `advanced`, and no list of values is published, so the module leaves
+  it to the service unless you set it.
+- **`run`**: start a discovery run as soon as the group is created or changed. Off by default.
+
+```hcl
+discovery_groups = {
+  web-estate = {
+    description = "Public web estate"
+    seeds = [
+      { kind = "domain", name = "example.com" },
+      { kind = "ipBlock", name = "192.0.2.0/24" },
+      { kind = "as", name = "64496" },
+      { kind = "contact", name = "hostmaster@example.com" },
+    ]
+    excludes = [
+      { kind = "host", name = "shop.example.com" }, # run by a third party
+    ]
+    names = ["Example Ltd"]
+    run   = false
+  }
+}
+```
 
 ## Before you apply
 
@@ -270,7 +371,7 @@ No modules.
 | ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_data_plane_api_version"></a> [data\_plane\_api\_version](#input\_data\_plane\_api\_version) | api-version for the EASM data plane calls the discovery group script makes. Defaults to the version<br/>the azure-defender-easm SDK (1.0.0b1, its only release) is generated against. The SDK sends whatever<br/>is set here, so a newer version can be tried from the root module without a module release. | `string` | `"2022-11-01-preview"` | no |
 | <a name="input_discovery_group_script"></a> [discovery\_group\_script](#input\_discovery\_group\_script) | How the discovery group script runs on the machine running Terraform.<br/><br/>- runner: "uv" (the default) runs scripts/easm.py with a pinned uv, downloaded and checksum-checked<br/>  when it is not already on PATH, which installs the SDK from the committed lock with hash checks and<br/>  brings its own Python if the machine has none at 3.10 or later. It needs outbound HTTPS to GitHub<br/>  and PyPI. "python" runs the script with python\_command instead, which must already have the<br/>  packages pinned at the top of scripts/easm.py: for agent images built with them, or no internet.<br/>- python\_command: the interpreter for the "python" runner.<br/>- ready\_timeout\_seconds: how long the script keeps retrying 401, 403, 404 and 409 answers while a new<br/>  workspace's data plane or a new role assignment settles, before it fails. | <pre>object({<br/>    runner                = optional(string, "uv")<br/>    python_command        = optional(string, "python3")<br/>    ready_timeout_seconds = optional(number, 600)<br/>  })</pre> | `{}` | no |
-| <a name="input_discovery_groups"></a> [discovery\_groups](#input\_discovery\_groups) | Discovery groups to create on the workspace's data plane, keyed by group name. Discovery groups are<br/>not ARM resources, so each one is applied by scripts/easm.py through a terraform\_data (see the README).<br/>The script reads the group first and writes only when it is missing or different.<br/><br/>- seeds: what discovery starts from, as { kind, name } pairs. kind is one of as, attribute, contact,<br/>  domain, host or ipBlock. Required unless template\_id is set.<br/>- excludes: assets discovery must leave out, in the same { kind, name } form.<br/>- names: the names list the data plane holds alongside the seeds.<br/>- description: free text shown in the portal.<br/>- frequency\_milliseconds: how often the service reruns the group. The default is one week<br/>  (604800000), the value Microsoft's own examples use.<br/>- tier and template\_id: passed through when set, otherwise left to the service.<br/>- run: start a discovery run straight after the group is created or changed. Off by default: the<br/>  inventory discovery builds is what Defender EASM bills for once the free trial ends. | <pre>map(object({<br/>    seeds = optional(list(object({<br/>      kind = string<br/>      name = string<br/>    })), [])<br/>    excludes = optional(list(object({<br/>      kind = string<br/>      name = string<br/>    })), [])<br/>    names                  = optional(list(string), [])<br/>    description            = optional(string, "")<br/>    frequency_milliseconds = optional(number, 604800000)<br/>    tier                   = optional(string)<br/>    template_id            = optional(string)<br/>    run                    = optional(bool, false)<br/>  }))</pre> | `{}` | no |
+| <a name="input_discovery_groups"></a> [discovery\_groups](#input\_discovery\_groups) | Discovery groups to create on the workspace's data plane, keyed by group name. Discovery groups are<br/>not ARM resources, so each one is applied by scripts/easm.py through a terraform\_data (see the README).<br/>The script reads the group first and writes only when it is missing or different.<br/><br/>- seeds: assets you already know are yours, which discovery starts from and works outwards from<br/>  through WHOIS, DNS, certificate and AS connections. Each is a { kind, name } pair: domain<br/>  (example.com), host (www.example.com), ipBlock (192.0.2.0/24, a public range), as (64496),<br/>  contact (an email address used in domain registrations) or attribute (accepted by the API but not<br/>  documented by Microsoft). Required unless template\_id is set. The README's "Seeds and discovery<br/>  groups" section explains each kind.<br/>- excludes: assets discovery must leave out, in the same { kind, name } form. They are neither used<br/>  as seeds nor added to the inventory, in future runs of the group.<br/>- names: organisation names for discovery to use alongside the seeds.<br/>- description: free text shown in the portal.<br/>- frequency\_milliseconds: how often the service reruns the group. The default is one week<br/>  (604800000), the portal's default and Microsoft's recommended cadence. Microsoft does not say<br/>  whether a group that has never been run starts on this schedule by itself.<br/>- tier: affects the discovery algorithm. Microsoft publishes no list of values; left to the service<br/>  unless set.<br/>- template\_id: build the group from one of Microsoft's pre-built attack surfaces (a discovery<br/>  template).<br/>- run: start a discovery run straight after the group is created or changed. Off by default: the<br/>  inventory discovery builds is what Defender EASM bills for once the free trial ends. | <pre>map(object({<br/>    seeds = optional(list(object({<br/>      kind = string<br/>      name = string<br/>    })), [])<br/>    excludes = optional(list(object({<br/>      kind = string<br/>      name = string<br/>    })), [])<br/>    names                  = optional(list(string), [])<br/>    description            = optional(string, "")<br/>    frequency_milliseconds = optional(number, 604800000)<br/>    tier                   = optional(string)<br/>    template_id            = optional(string)<br/>    run                    = optional(bool, false)<br/>  }))</pre> | `{}` | no |
 | <a name="input_label_api_version"></a> [label\_api\_version](#input\_label\_api\_version) | api-version for Microsoft.Easm/workspaces/labels. | `string` | `"2023-04-01-preview"` | no |
 | <a name="input_labels"></a> [labels](#input\_labels) | Workspace labels, keyed by label name. Labels are ARM resources (Microsoft.Easm/workspaces/labels),<br/>so unlike discovery groups they are managed directly. display\_name defaults to the key. color is the<br/>API's colour field, passed through as given and left out when null. | <pre>map(object({<br/>    display_name = optional(string)<br/>    color        = optional(string)<br/>  }))</pre> | `{}` | no |
 | <a name="input_location"></a> [location](#input\_location) | Azure region for the workspace. Defender EASM runs in a fixed set of regions, the ones listed on the<br/>Learn page "Create a Defender EASM Azure resource" (which match the Microsoft.Easm resource<br/>provider's own list): southcentralus, eastus, australiaeast, westus3, swedencentral, eastasia,<br/>japaneast, westeurope, northeurope, switzerlandnorth, canadacentral, centralus, norwayeast and<br/>francecentral. UK South is not one of them. Display names such as "West Europe" are accepted too. | `string` | n/a | yes |
