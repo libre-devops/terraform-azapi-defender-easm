@@ -140,9 +140,10 @@ jobs:
       # input check (exit 2) before any Azure call because no EASM_* variables are set.
       - name: Bootstrap smoke test (download, checksum, locked install)
         run: |
-          set -uo pipefail
-          out="$(env PATH="/usr/bin:/bin" EASM_UV_DIR="${RUNNER_TEMP}/uv" bash scripts/run.sh 2>&1)"
-          rc=$?
+          set -euo pipefail
+          # Steps run under bash -e, and exit 2 is the expected result here, so capture it.
+          rc=0
+          out="$(env PATH="/usr/bin:/bin" EASM_UV_DIR="${RUNNER_TEMP}/uv" bash scripts/run.sh 2>&1)" || rc=$?
           printf '%s\n' "${out}"
           [[ "${rc}" -eq 2 ]] || { echo "expected exit 2 from the input check, got ${rc}"; exit 1; }
           grep -q 'downloading uv 0.13.13' <<<"${out}" || { echo "expected run.sh to download the pinned uv"; exit 1; }
