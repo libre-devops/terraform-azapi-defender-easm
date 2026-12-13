@@ -1,0 +1,121 @@
+# Provider arguments and blocks this module deliberately does not expose.
+#
+# `just schema-coverage` (and CI) compares every resource in the module with the provider schema and
+# fails on any argument or block the module does not set, any deprecated or removed one it still
+# sets, and a missing timeouts block. A gap left on purpose is listed here with the reason, so the
+# decision is reviewed in the pull request. path is the resource type, then the argument or block,
+# with nested blocks separated by dots. An entry that no longer matches a gap fails the check too.
+#
+# azapi resources are generic: most of what is excluded below is HTTP plumbing (extra headers and
+# query parameters per verb, a cross-resource mutex, write-only bodies) that the Microsoft.Easm
+# workspace and label APIs and the provider register call do not use. Every entry applies to the
+# resource type, so to the workspace and the labels alike unless the reason says otherwise.
+
+exclusions:
+  # --- azapi_resource: the workspace and its labels ----------------------------------------------
+  - path: azapi_resource.create_headers
+    reason: >-
+      Extra request headers. The Microsoft.Easm workspace and label PUTs take none.
+  - path: azapi_resource.create_query_parameters
+    reason: >-
+      Extra query parameters. azapi adds api-version from type; the PUTs take nothing else.
+  - path: azapi_resource.read_headers
+    reason: >-
+      Extra request headers. The workspace and label GETs take none.
+  - path: azapi_resource.read_query_parameters
+    reason: >-
+      Extra query parameters. The workspace and label GETs take none besides api-version.
+  - path: azapi_resource.update_headers
+    reason: >-
+      Extra request headers. Updates are PUTs of the same body, which take none.
+  - path: azapi_resource.update_query_parameters
+    reason: >-
+      Extra query parameters. Updates take none besides api-version.
+  - path: azapi_resource.delete_headers
+    reason: >-
+      Extra request headers. The workspace and label DELETEs take none.
+  - path: azapi_resource.delete_query_parameters
+    reason: >-
+      Extra query parameters. The DELETEs take none besides api-version.
+  - path: azapi_resource.identity
+    reason: >-
+      Microsoft.Easm/workspaces has no managed identity in its API (2022-04-01-preview and
+      2023-04-01-preview), and labels are proxy resources with none either.
+  - path: azapi_resource.locks
+    reason: >-
+      A mutex across azapi resources that write to the same parent. Each label is its own child
+      resource and ARM serialises nothing between them that needs one.
+  - path: azapi_resource.ignore_body_changes
+    reason: >-
+      The module owns the whole body (an empty properties object for the workspace, displayName and
+      colour for a label), so there is nothing outside Terraform to leave alone.
+  - path: azapi_resource.ignore_casing
+    reason: >-
+      The service returns the property names the module sends; no casing drift to suppress.
+  - path: azapi_resource.ignore_missing_property
+    reason: >-
+      Left at azapi's default. Neither body holds a write-only property the service omits on read.
+  - path: azapi_resource.ignore_null_property
+    reason: >-
+      The module never sends nulls: an unset label colour is left out of the body instead.
+  - path: azapi_resource.ignore_other_items_in_list
+    reason: >-
+      Neither body contains a list.
+  - path: azapi_resource.list_unique_id_property
+    reason: >-
+      Neither body contains a list.
+  - path: azapi_resource.replace_triggers_external_values
+    reason: >-
+      Replacement follows the name, location and parent, which azapi already treats as forcing a new
+      resource. Nothing outside the resource should replace it.
+  - path: azapi_resource.replace_triggers_refs
+    reason: >-
+      Same reason as replace_triggers_external_values: no body property should force replacement.
+  - path: azapi_resource.sensitive_body
+    reason: >-
+      Write-only body for secrets. Neither the workspace nor a label holds a secret.
+  - path: azapi_resource.sensitive_body_version
+    reason: >-
+      Only meaningful with sensitive_body, which is not used.
+  - path: azapi_resource.location
+    reason: >-
+      Set on the workspace. Labels are proxy resources (Microsoft.Easm/workspaces/labels) and have
+      no location of their own.
+  - path: azapi_resource.tags
+    reason: >-
+      Set on the workspace. Labels are proxy resources and the API takes no tags for them.
+  - path: azapi_resource.response_export_values
+    reason: >-
+      Set on the workspace, which exports its data plane endpoint and provisioning state. A label
+      has nothing read-only worth exporting.
+
+  # --- azapi_resource_action: registering Microsoft.Easm ----------------------------------------
+  - path: azapi_resource_action.body
+    reason: >-
+      POST /subscriptions/<id>/providers/Microsoft.Easm/register takes no body for a plain
+      registration.
+  - path: azapi_resource_action.headers
+    reason: >-
+      The register call takes no extra headers.
+  - path: azapi_resource_action.query_parameters
+    reason: >-
+      The register call takes nothing besides api-version, which azapi adds from type.
+  - path: azapi_resource_action.ignore_not_found
+    reason: >-
+      Microsoft.Easm always exists as a provider namespace; a 404 here is a real error worth seeing.
+  - path: azapi_resource_action.locks
+    reason: >-
+      One register call per module call; nothing to serialise it against.
+  - path: azapi_resource_action.sensitive_body
+    reason: >-
+      The register call sends no body, secret or otherwise.
+  - path: azapi_resource_action.sensitive_body_version
+    reason: >-
+      Only meaningful with sensitive_body, which is not used.
+  - path: azapi_resource_action.sensitive_response_export_values
+    reason: >-
+      The register response (namespace and registrationState) holds nothing sensitive.
+  - path: azapi_resource_action.when
+    reason: >-
+      Left at azapi's default, apply: registration happens when the action is created. A
+      destroy-time call would mean unregistering, which a module must never do to a subscription.

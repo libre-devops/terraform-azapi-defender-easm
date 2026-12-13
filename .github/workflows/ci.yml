@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Offline gates only. Unlike the module template there is no live self-test job and no deploy or
+# destroy workflow: a Defender EASM workspace starts a 30 day trial and then bills for its inventory,
+# so nothing in this repository creates one. Live testing is a deliberate, manual step (see README).
+jobs:
+  validate:
+    name: Validate (analyzer, fmt, validate, test, schema coverage, tflint, trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The newest Terraform, so CI tests what people run now. terraform.tf's required_version is the
+      # oldest a caller may use, which CI does not test. tests/ needs 1.11 or later (override_during).
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: latest
+
+      - name: PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+          Install-Module PSScriptAnalyzer -MinimumVersion 1.21.0 -Force -Scope CurrentUser
+          $results = Invoke-ScriptAnalyzer -Path ./Sort-LdoTerraform.ps1 -Settings ./PSScriptAnalyzerSettings.psd1
+          if ($results) { $results | Format-Table -AutoSize | Out-String | Write-Host }
+          $errors = @($results | Where-Object { $_.Severity -eq 'Error' })
+          if ($errors.Count -gt 0) { throw "PSScriptAnalyzer found $($errors.Count) error(s)." }
+          Write-Host 'PSScriptAnalyzer: clean.'
+
+      - name: Terraform fmt
+        run: terraform fmt -check -recursive
+
+      # terraform test includes an apply against a mocked azapi provider in which the discovery group
+      # terraform_data really runs scripts/run.sh and scripts/easm.py, so it needs bash and python3,
+      # both on the runner image. Nothing reaches Azure.
+      - name: Validate and test the module and examples
+        run: |
+          set -euo pipefail
+          for d in . examples/minimal examples/complete; do
+            echo "== ${d} =="
+            terraform -chdir="${d}" init -backend=false -input=false >/dev/null
+            terraform -chdir="${d}" validate
+          done
+          terraform test
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      # Fails on any provider argument or block the module does not set, a deprecated or removed one
+      # it still sets, or a missing timeouts block, unless .schema-coverage.yaml lists it with a reason.
+      - name: Schema coverage (every argument and block exposed)
+        run: |
+          set -euo pipefail
+          mkdir -p .ldo
+          terraform providers schema -json > .ldo/schema.json
+          uv run --quiet --no-project --with python-hcl2==8.2.0 --with pyyaml==6.0.3 python -I schema_coverage.py .ldo/schema.json .
+
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@b480b8fcdaa6f2c577f8e4fa799e89e756bb7c93 # v6.2.2
+
+      - name: TFLint (examples)
+        run: |
+          set -euo pipefail
+          for d in examples/*/; do
+            echo "== ${d%/} =="
+            ( cd "${d%/}" && tflint --init && tflint --recursive )
+          done
+
+      # The trivyignores input is avoided on purpose: trivy-action concatenates the listed files
+      # into an extension-less temp file, and trivy decides the ignore-file format by extension,
+      # so a YAML waiver file silently stops matching. The TRIVY_IGNOREFILE env var hands trivy
+      # the file directly, extension intact. Trivy hard-fails when the file is missing, so the
+      # repo always carries at least the stub .trivyignore.yaml.
+      - name: Trivy config scan (report CRITICAL to LOW, non-blocking)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: .trivyignore.yaml
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: CRITICAL,HIGH,MEDIUM,LOW
+          exit-code: "0"
+
+      - name: Trivy config gate (fail on HIGH or CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_IGNOREFILE: .trivyignore.yaml
+        with:
+          scan-type: config
+          scan-ref: .
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
+  scripts:
+    name: Discovery group script (shellcheck, ruff, pytest, lock, bootstrap)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The same uv the module pins in scripts/run.sh, so the lock check below means what it says.
+      - name: Install uv
+        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.13"
+
+      - name: shellcheck
+        run: shellcheck scripts/run.sh tests/fixtures/fake-python
+
+      - name: ruff (lint and format)
+        run: |
+          set -euo pipefail
+          uv tool run --quiet ruff@0.17.7 check scripts tests
+          uv tool run --quiet ruff@0.17.7 format --check scripts tests
+
+      # Python 3.10 is the oldest the script supports (azure-identity's own floor).
+      - name: pytest (3.10 and 3.12)
+        run: |
+          set -euo pipefail
+          for py in 3.10 3.12; do
+            echo "== Python ${py} =="
+            uv run --quiet --no-project --python "${py}" \
+              --with pytest==9.2.0 --with azure-defender-easm==1.0.0b1 --with azure-identity==1.27.1 \
+              python -I -m pytest tests/python -q -p no:cacheprovider
+          done
+
+      - name: Lock matches the script's pinned dependencies
+        run: uv lock --script scripts/easm.py --check
+
+      # Runs the real bootstrap with uv taken off PATH, so run.sh downloads and checksums the pinned
+      # uv, installs the locked packages with hash checks, and starts easm.py, which stops at its
+      # input check (exit 2) before any Azure call because no EASM_* variables are set.
+      - name: Bootstrap smoke test (download, checksum, locked install)
+        run: |
+          set -uo pipefail
+          out="$(env PATH="/usr/bin:/bin" EASM_UV_DIR="${RUNNER_TEMP}/uv" bash scripts/run.sh 2>&1)"
+          rc=$?
+          printf '%s\n' "${out}"
+          [[ "${rc}" -eq 2 ]] || { echo "expected exit 2 from the input check, got ${rc}"; exit 1; }
+          grep -q 'downloading uv 0.13.13' <<<"${out}" || { echo "expected run.sh to download the pinned uv"; exit 1; }
+          grep -q 'EASM_GROUP is not set' <<<"${out}" || { echo "expected easm.py to reach its input check"; exit 1; }

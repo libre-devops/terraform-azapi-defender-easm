@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Stands in for the python runner's interpreter in tests/discovery_group_script.tftest.hcl.
+# scripts/run.sh calls it exactly as it would call python: <python_command> -I <module>/scripts/easm.py
+set -euo pipefail
+
+if [[ "$#" -ne 2 || "$1" != "-I" || "$2" != */scripts/easm.py || ! -f "$2" ]]; then
+  printf 'fake-python: expected "-I <module>/scripts/easm.py", got: %s\n' "$*" >&2
+  exit 1
+fi
+
+exec python3 -I "$(dirname "${BASH_SOURCE[0]}")/fake_easm.py" "$2"

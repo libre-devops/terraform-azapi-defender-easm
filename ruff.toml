@@ -1,0 +1,11 @@
+# Lint and format settings for scripts/ and tests/python (`just lint-python` and CI). The rules are
+# listed rather than left to ruff's defaults, so a ruff release cannot change what the check means.
+line-length = 140
+target-version = "py310"
+
+[lint]
+select = ["E", "W", "F", "I", "B", "UP", "BLE", "S", "SIM", "RUF"]
+
+[lint.per-file-ignores]
+# assert is how pytest checks things.
+"tests/**" = ["S101"]
