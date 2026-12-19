@@ -12,7 +12,7 @@
   </a>
 </div>
 
-# Terraform AzAPI Defender EASM
+# Terraform Azure Defender EASM (azapi)
 
 Microsoft Defender External Attack Surface Management (EASM) as code: the workspace and its labels
 through the [Azure/azapi](https://registry.terraform.io/providers/Azure/azapi/latest) provider, and
@@ -25,7 +25,7 @@ discovery groups built from a seed list through the EASM data plane.
 
 ---
 
-## Two planes, two mechanisms
+## Overview
 
 There is no `azurerm` resource for Defender EASM, so the ARM side is azapi. The rest is not ARM at
 all.
